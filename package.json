@@ -1,0 +1,32 @@
+{
+  "name": "opencodesessionviewer",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "scripts": {
+    "start": "concurrently \"npm run server\" \"npm run dev\"",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "server": "nodemon src/server/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
+    "autoprefixer": "^10.4.24",
+    "chokidar": "^5.0.0",
+    "express": "^5.2.1",
+    "postcss": "^8.5.6",
+    "svelte": "^5.51.1",
+    "tailwindcss": "^4.1.18",
+    "vite": "^7.3.1",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.18",
+    "@vitest/ui": "^4.0.18",
+    "concurrently": "^9.2.1",
+    "nodemon": "^3.1.11",
+    "vitest": "^4.0.18"
+  }
+}
