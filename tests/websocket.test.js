@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const watchMock = vi.fn();
+const existsSyncMock = vi.fn(() => true);
 
 class MockWebSocketServer extends EventEmitter {
   constructor(options) {
@@ -15,6 +16,12 @@ class MockWebSocketServer extends EventEmitter {
 vi.mock('chokidar', () => ({
   default: {
     watch: (...args) => watchMock(...args),
+  },
+}));
+
+vi.mock('fs', () => ({
+  default: {
+    existsSync: (...args) => existsSyncMock(...args),
   },
 }));
 
@@ -47,8 +54,11 @@ function createWatcher() {
 describe('setupWebSocket', () => {
   beforeEach(() => {
     watchMock.mockReset();
+    existsSyncMock.mockReset();
+    existsSyncMock.mockReturnValue(true);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   it('creates websocket server and file watcher', () => {
@@ -61,11 +71,7 @@ describe('setupWebSocket', () => {
     expect(wss).toBeInstanceOf(MockWebSocketServer);
     expect(wss.options.server).toBe(server);
     expect(watchMock).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.stringContaining('/project'),
-        expect.stringContaining('/session'),
-        expect.stringContaining('/message'),
-      ]),
+      expect.stringContaining('/.local/share/opencode/storage'),
       {
         ignoreInitial: true,
         persistent: true,
@@ -100,9 +106,37 @@ describe('setupWebSocket', () => {
     expect(payload).toEqual({
       type: 'file:add',
       path: '/tmp/new-file.json',
-      timestamp: expect.any(Number),
     });
     expect(closedClient.send).not.toHaveBeenCalled();
+  });
+
+  it('maps change and unlink events to websocket event names', () => {
+    const watcher = createWatcher();
+    watchMock.mockReturnValue(watcher);
+    const server = new EventEmitter();
+    const wss = setupWebSocket(server);
+
+    const openClient = {
+      OPEN: 1,
+      readyState: 1,
+      send: vi.fn(),
+    };
+    wss.clients.add(openClient);
+
+    watcher.emit('change', '/tmp/updated-file.json');
+    watcher.emit('unlink', '/tmp/removed-file.json');
+
+    const firstPayload = JSON.parse(openClient.send.mock.calls[0][0]);
+    const secondPayload = JSON.parse(openClient.send.mock.calls[1][0]);
+
+    expect(firstPayload).toEqual({
+      type: 'file:change',
+      path: '/tmp/updated-file.json',
+    });
+    expect(secondPayload).toEqual({
+      type: 'file:unlink',
+      path: '/tmp/removed-file.json',
+    });
   });
 
   it('handles connection and server close events', async () => {
@@ -120,6 +154,19 @@ describe('setupWebSocket', () => {
     server.emit('close');
 
     expect(watcher.close).toHaveBeenCalledTimes(1);
+    expect(wss.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps websocket available when watch path is unavailable', () => {
+    existsSyncMock.mockReturnValue(false);
+    const server = new EventEmitter();
+
+    const wss = setupWebSocket(server);
+
+    expect(wss).toBeInstanceOf(MockWebSocketServer);
+    expect(watchMock).not.toHaveBeenCalled();
+
+    server.emit('close');
     expect(wss.close).toHaveBeenCalledTimes(1);
   });
 });

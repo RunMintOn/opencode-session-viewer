@@ -1,15 +1,10 @@
 import chokidar from 'chokidar';
+import fs from 'fs';
 import { homedir } from 'os';
 import path from 'path';
 import { WebSocketServer } from 'ws';
 
 const storageRoot = path.join(homedir(), '.local', 'share', 'opencode', 'storage');
-const watchPaths = [
-  path.join(storageRoot, 'project'),
-  path.join(storageRoot, 'session'),
-  path.join(storageRoot, 'message'),
-];
-
 const eventTypes = {
   add: 'file:add',
   change: 'file:change',
@@ -18,10 +13,20 @@ const eventTypes = {
 
 export function setupWebSocket(server) {
   const wss = new WebSocketServer({ server });
-  const watcher = chokidar.watch(watchPaths, {
-    ignoreInitial: true,
-    persistent: true,
-  });
+
+  let watcher;
+  try {
+    if (fs.existsSync(storageRoot)) {
+      watcher = chokidar.watch(storageRoot, {
+        ignoreInitial: true,
+        persistent: true,
+      });
+    } else {
+      console.warn(`[ws] watch path unavailable: ${storageRoot}`);
+    }
+  } catch (error) {
+    console.error('[ws] failed to initialize watcher', error);
+  }
 
   const broadcast = (payload) => {
     const message = JSON.stringify(payload);
@@ -37,7 +42,6 @@ export function setupWebSocket(server) {
     const payload = {
       type,
       path: filePath,
-      timestamp: Date.now(),
     };
 
     console.log(`[ws] ${type} ${filePath}`);
@@ -52,22 +56,26 @@ export function setupWebSocket(server) {
     });
   });
 
-  watcher.on('add', (filePath) => emitFileEvent(eventTypes.add, filePath));
-  watcher.on('change', (filePath) => emitFileEvent(eventTypes.change, filePath));
-  watcher.on('unlink', (filePath) => emitFileEvent(eventTypes.unlink, filePath));
+  if (watcher) {
+    watcher.on('add', (filePath) => emitFileEvent(eventTypes.add, filePath));
+    watcher.on('change', (filePath) => emitFileEvent(eventTypes.change, filePath));
+    watcher.on('unlink', (filePath) => emitFileEvent(eventTypes.unlink, filePath));
 
-  watcher.on('ready', () => {
-    console.log(`[ws] watching paths: ${watchPaths.join(', ')}`);
-  });
+    watcher.on('ready', () => {
+      console.log(`[ws] watching path: ${storageRoot}`);
+    });
 
-  watcher.on('error', (error) => {
-    console.error('[ws] watcher error', error);
-  });
+    watcher.on('error', (error) => {
+      console.error('[ws] watcher error', error);
+    });
+  }
 
   server.on('close', () => {
-    watcher.close().catch((error) => {
-      console.error('[ws] failed to close watcher', error);
-    });
+    if (watcher) {
+      watcher.close().catch((error) => {
+        console.error('[ws] failed to close watcher', error);
+      });
+    }
     wss.close();
   });
 

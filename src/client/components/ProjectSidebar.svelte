@@ -43,13 +43,19 @@
     dispatch('projectSelect', project);
   }
 
-  function truncatePath(path) {
-    if (!path) return '';
-    const parts = path.split('/');
+  function getProjectName(project) {
+    if (!project.worktree) return project.id;
+    const name = project.worktree.split('/').pop();
+    return name || project.id;
+  }
+
+  function getProjectPath(project) {
+    if (!project.worktree) return 'No path';
+    const parts = project.worktree.split('/');
     if (parts.length > 2) {
       return '.../' + parts.slice(-2).join('/');
     }
-    return path;
+    return project.worktree;
   }
 
   onMount(() => {
@@ -61,63 +67,74 @@
   }
 </script>
 
-<div class="w-64 h-full bg-gray-50 border-r border-gray-200 flex flex-col font-sans">
-  <div class="p-4 border-b border-gray-200 bg-white">
-    <h2 class="text-lg font-semibold text-gray-800 tracking-tight">Projects</h2>
-    <p class="text-xs text-gray-500 mt-1">Select a project to view sessions</p>
+<div class="w-72 h-full bg-zinc-50 border-r border-zinc-200 flex flex-col font-sans">
+  <div class="p-5 border-b border-zinc-200 bg-white/50 backdrop-blur-sm sticky top-0 z-10">
+    <h2 class="text-sm font-bold text-zinc-800 uppercase tracking-wider">Projects</h2>
+    <p class="text-xs text-zinc-500 mt-1 font-medium">Select a workspace</p>
   </div>
 
-  <div class="flex-1 overflow-y-auto p-2 space-y-1">
+  <div class="flex-1 overflow-y-auto p-3 space-y-2">
     {#if loading}
-      <div class="flex flex-col items-center justify-center h-32 text-gray-400">
-        <svg class="animate-spin h-6 w-6 mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-        </svg>
-        <span class="text-xs">Loading projects...</span>
+      <div class="flex flex-col items-center justify-center h-40 text-zinc-400 space-y-3">
+        <div class="relative w-8 h-8">
+          <div class="absolute top-0 left-0 w-full h-full border-2 border-zinc-200 rounded-full"></div>
+          <div class="absolute top-0 left-0 w-full h-full border-2 border-zinc-500 rounded-full border-t-transparent animate-spin"></div>
+        </div>
+        <span class="text-xs font-medium tracking-wide">LOADING PROJECTS</span>
       </div>
     {:else if error}
-      <div class="p-4 text-center">
-        <p class="text-red-500 text-sm mb-2">{error}</p>
+      <div class="p-4 rounded-lg bg-red-50 border border-red-100 text-center">
+        <p class="text-red-600 text-xs font-medium mb-3">{error}</p>
         <button 
           on:click={loadProjects}
-          class="px-3 py-1 bg-white border border-gray-300 rounded text-xs hover:bg-gray-50 text-gray-600 transition-colors"
+          class="px-4 py-1.5 bg-white border border-red-200 rounded-md text-xs font-medium text-red-600 hover:bg-red-50 hover:border-red-300 transition-all shadow-sm"
         >
-          Retry
+          Retry Connection
         </button>
       </div>
     {:else if projects.length === 0}
-      <div class="p-4 text-center text-gray-500 text-sm">
-        No projects found.
+      <div class="flex flex-col items-center justify-center h-40 text-zinc-400 p-4 text-center border-2 border-dashed border-zinc-200 rounded-lg m-2">
+        <span class="text-sm font-medium text-zinc-500">No projects found</span>
+        <span class="text-xs mt-1">Check your storage directory</span>
       </div>
     {:else}
       {#each projects as project}
         <!-- svelte-ignore a11y-click-events-have-key-events -->
         <!-- svelte-ignore a11y-no-static-element-interactions -->
         <div 
-          class="group p-3 rounded-lg cursor-pointer transition-all duration-200 border border-transparent
+          class="group relative h-24 flex-shrink-0 flex flex-col justify-center p-4 rounded-lg cursor-pointer transition-all duration-200 border
             {selectedProjectId === project.id 
-              ? 'bg-white border-gray-200 shadow-sm ring-1 ring-black/5' 
-              : 'hover:bg-gray-100 hover:border-gray-200'}"
+              ? 'bg-white border-zinc-300 shadow-sm ring-1 ring-zinc-900/5 translate-x-1' 
+              : 'border-transparent hover:bg-white hover:border-zinc-200 hover:shadow-sm'}"
           on:click={() => selectProject(project)}
         >
-          <div class="flex justify-between items-start mb-1">
-            <span class="font-medium text-sm text-gray-900 truncate pr-2" title={project.worktree}>
-              {project.worktree.split('/').pop()}
+          <div class="flex justify-between items-center mb-2 w-full">
+            <span class="font-semibold text-sm text-zinc-800 truncate pr-2 tracking-tight min-w-0" title={project.worktree}>
+              {getProjectName(project)}
             </span>
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 group-hover:bg-gray-200 transition-colors">
+            <span class="flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 text-zinc-600 group-hover:bg-zinc-200 group-hover:text-zinc-800 transition-colors border border-zinc-200/50">
               {project.sessionCount}
             </span>
           </div>
-          <div class="text-xs text-gray-500 font-mono truncate opacity-75 group-hover:opacity-100 transition-opacity" title={project.worktree}>
-            {truncatePath(project.worktree)}
+          
+          <div class="flex items-center text-[11px] text-zinc-500 font-mono truncate opacity-80 group-hover:opacity-100 transition-opacity w-full" title={project.worktree}>
+            <svg class="flex-shrink-0 w-3 h-3 mr-1.5 text-zinc-400 group-hover:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>
+            </svg>
+            <span class="truncate">
+              {getProjectPath(project)}
+            </span>
           </div>
+          
+          {#if selectedProjectId === project.id}
+            <div class="absolute left-0 top-3 bottom-3 w-1 bg-zinc-800 rounded-r-full"></div>
+          {/if}
         </div>
       {/each}
     {/if}
   </div>
   
-  <div class="p-3 border-t border-gray-200 bg-gray-50 text-xs text-center text-gray-400">
+  <div class="p-3 border-t border-zinc-200 bg-zinc-50/50 text-[10px] text-center text-zinc-400 font-medium uppercase tracking-widest">
     OpenCode Session Viewer
   </div>
 </div>

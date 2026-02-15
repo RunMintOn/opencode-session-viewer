@@ -12,6 +12,15 @@
 
   const fileEventTypes = new Set(['file:add', 'file:change', 'file:unlink']);
 
+  function getWebSocketUrl() {
+    if (typeof window === 'undefined') {
+      return 'ws://localhost:3000';
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.hostname}:3000`;
+  }
+
   function handleProjectSelect(event) {
     selectedProjectId = event.detail?.id ?? null;
     selectedSessionId = null;
@@ -22,7 +31,7 @@
   }
 
   function applyFileChangeReload(filePath) {
-    if (!filePath) {
+    if (typeof filePath !== 'string' || filePath.length === 0) {
       return;
     }
 
@@ -40,15 +49,21 @@
   }
 
   $effect(() => {
-    const socket = new WebSocket('ws://localhost:3000');
+    const socketUrl = getWebSocketUrl();
+    const socket = new WebSocket(socketUrl);
 
     socket.addEventListener('open', () => {
-      console.info('[ws] connected to ws://localhost:3000');
+      console.info(`[ws] connected to ${socketUrl}`);
     });
 
     socket.addEventListener('message', (event) => {
       try {
         const payload = JSON.parse(event.data);
+
+        if (!payload || typeof payload !== 'object') {
+          return;
+        }
+
         if (!fileEventTypes.has(payload?.type)) {
           return;
         }

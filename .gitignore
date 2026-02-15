@@ -26,6 +26,9 @@ Thumbs.db
 # Test coverage
 coverage/
 
+# Sisyphus
+.sisyphus/
+
 # Temporary files
 *.tmp
 .cache/

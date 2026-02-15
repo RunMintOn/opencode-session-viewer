@@ -14,6 +14,15 @@ function fileEntry(name) {
   return {
     name,
     isFile: () => true,
+    isDirectory: () => false,
+  };
+}
+
+function dirEntry(name) {
+  return {
+    name,
+    isFile: () => false,
+    isDirectory: () => true,
   };
 }
 
@@ -31,8 +40,16 @@ describe('scanner', () => {
         return [fileEntry('project-1.json')];
       }
 
+      if (dirPath.endsWith('/session')) {
+        return [dirEntry('project-1')];
+      }
+
       if (dirPath.endsWith('/session/project-1')) {
         return [fileEntry('session-root.json'), fileEntry('session-child.json')];
+      }
+
+      if (dirPath.endsWith('/message')) {
+        return [dirEntry('session-root'), dirEntry('session-child')];
       }
 
       if (dirPath.endsWith('/message/session-root')) {
@@ -157,8 +174,16 @@ describe('scanner', () => {
         return [fileEntry('project-alpha.json')];
       }
 
+      if (dirPath.endsWith('/session')) {
+        return [dirEntry('project-alpha')];
+      }
+
       if (dirPath.endsWith('/session/project-alpha')) {
         return [fileEntry('session-a.json')];
+      }
+
+      if (dirPath.endsWith('/message')) {
+        return [dirEntry('session-a')];
       }
 
       if (dirPath.endsWith('/message/session-a')) {
@@ -220,5 +245,116 @@ describe('scanner', () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('Skipping unreadable JSON')
     );
+  });
+
+  it('recursively scans nested directories and infers IDs from path', async () => {
+    readdirMock.mockImplementation(async (dirPath) => {
+      if (dirPath.endsWith('/project')) {
+        return [];
+      }
+
+      if (dirPath.endsWith('/session')) {
+        return [dirEntry('project-z')];
+      }
+
+      if (dirPath.endsWith('/session/project-z')) {
+        return [dirEntry('nested')];
+      }
+
+      if (dirPath.endsWith('/session/project-z/nested')) {
+        return [fileEntry('session-z.json')];
+      }
+
+      if (dirPath.endsWith('/message')) {
+        return [dirEntry('session-z')];
+      }
+
+      if (dirPath.endsWith('/message/session-z')) {
+        return [dirEntry('nested')];
+      }
+
+      if (dirPath.endsWith('/message/session-z/nested')) {
+        return [fileEntry('message-z.json')];
+      }
+
+      return [];
+    });
+
+    readFileMock.mockImplementation(async (filePath) => {
+      if (filePath.endsWith('/session/project-z/nested/session-z.json')) {
+        return JSON.stringify({
+          id: 'session-z',
+          title: 'Nested Session',
+        });
+      }
+
+      if (filePath.endsWith('/message/session-z/nested/message-z.json')) {
+        return JSON.stringify({
+          id: 'message-z',
+          role: 'assistant',
+        });
+      }
+
+      throw new Error(`Unexpected file path: ${filePath}`);
+    });
+
+    const result = await scan();
+
+    expect(result.projects).toEqual([
+      {
+        id: 'project-z',
+        worktree: '',
+        vcs: '',
+        time: null,
+      },
+    ]);
+
+    expect(result.sessions).toEqual([
+      {
+        id: 'session-z',
+        projectID: 'project-z',
+        directory: '',
+        parentID: null,
+        title: 'Nested Session',
+        time: null,
+        summary: null,
+        children: [],
+      },
+    ]);
+
+    expect(result.messages).toEqual([
+      {
+        id: 'message-z',
+        sessionID: 'session-z',
+        role: 'assistant',
+        time: null,
+        summary: null,
+      },
+    ]);
+  });
+
+  it('handles non-object JSON values by applying safe defaults', async () => {
+    readdirMock.mockImplementation(async (dirPath) => {
+      if (dirPath.endsWith('/project')) {
+        return [fileEntry('project-primitive.json')];
+      }
+
+      return [];
+    });
+
+    readFileMock.mockResolvedValue(JSON.stringify(true));
+
+    const result = await scan();
+
+    expect(result.projects).toEqual([
+      {
+        id: 'project-primitive',
+        worktree: '',
+        vcs: '',
+        time: null,
+      },
+    ]);
+    expect(result.sessions).toEqual([]);
+    expect(result.messages).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 <script>
+  import { computeDiff } from '../utils/diff.js';
   export let diffs = [];
 
   let expanded = {};
@@ -17,46 +18,9 @@
   function toggle(file) {
     expanded[file] = !expanded[file];
   }
-
-  function computeDiff(text1, text2) {
-    const lines1 = (text1 || '').split('\n');
-    const lines2 = (text2 || '').split('\n');
-    
-    // Simple LCS implementation
-    const matrix = Array(lines1.length + 1).fill(null).map(() => Array(lines2.length + 1).fill(0));
-
-    for (let i = 1; i <= lines1.length; i++) {
-      for (let j = 1; j <= lines2.length; j++) {
-        if (lines1[i - 1] === lines2[j - 1]) {
-          matrix[i][j] = matrix[i - 1][j - 1] + 1;
-        } else {
-          matrix[i][j] = Math.max(matrix[i - 1][j], matrix[i][j - 1]);
-        }
-      }
-    }
-
-    const result = [];
-    let i = lines1.length;
-    let j = lines2.length;
-
-    while (i > 0 || j > 0) {
-      if (i > 0 && j > 0 && lines1[i - 1] === lines2[j - 1]) {
-        result.unshift({ type: 'same', content: lines1[i - 1] });
-        i--;
-        j--;
-      } else if (j > 0 && (i === 0 || matrix[i][j - 1] >= matrix[i - 1][j])) {
-        result.unshift({ type: 'added', content: lines2[j - 1] });
-        j--;
-      } else {
-        result.unshift({ type: 'removed', content: lines1[i - 1] });
-        i--;
-      }
-    }
-    return result;
-  }
 </script>
 
-<div class="space-y-4 font-sans">
+<div class="space-y-4 font-sans diff-view">
   {#if !diffs || diffs.length === 0}
     <div class="text-gray-500 text-sm italic p-6 text-center border border-gray-200 rounded-lg bg-gray-50/50">
       No changes recorded.
@@ -94,10 +58,10 @@
                 <div class="flex group/line hover:bg-gray-50">
                   {#if line.type === 'added'}
                     <div class="w-8 text-center text-green-600 select-none bg-green-50 border-r border-green-100 flex items-center justify-center text-[10px] font-bold">+</div>
-                    <div class="flex-1 px-3 bg-green-100 text-green-900 whitespace-pre break-all">{line.content || ' '}</div>
+                    <div class="flex-1 px-3 bg-green-100 text-green-900 whitespace-pre break-all diff-add">{line.content || ' '}</div>
                   {:else if line.type === 'removed'}
                     <div class="w-8 text-center text-red-600 select-none bg-red-50 border-r border-red-100 flex items-center justify-center text-[10px] font-bold">-</div>
-                    <div class="flex-1 px-3 bg-red-100 text-red-900 whitespace-pre break-all">{line.content || ' '}</div>
+                    <div class="flex-1 px-3 bg-red-100 text-red-900 whitespace-pre break-all diff-remove">{line.content || ' '}</div>
                   {:else}
                     <div class="w-8 text-center text-gray-300 select-none border-r border-gray-100 bg-gray-50/30"> </div>
                     <div class="flex-1 px-3 text-gray-600 whitespace-pre break-all">{line.content || ' '}</div>
