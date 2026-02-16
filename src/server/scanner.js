@@ -1,282 +1,296 @@
-import { readdir, readFile } from "node:fs/promises";
+import initSqlJs from "sql.js";
 import os from "node:os";
 import path from "node:path";
+import fs from "node:fs";
 
-const STORAGE_ROOT = path.join(os.homedir(), ".local", "share", "opencode", "storage");
-const PROJECT_DIR = path.join(STORAGE_ROOT, "project");
-const SESSION_DIR = path.join(STORAGE_ROOT, "session");
-const MESSAGE_DIR = path.join(STORAGE_ROOT, "message");
-const PART_DIR = path.join(STORAGE_ROOT, "part");
+const DB_PATH = path.join(os.homedir(), ".local", "share", "opencode", "opencode.db");
 
-async function readJsonFile(filePath) {
-  try {
-    const raw = await readFile(filePath, "utf8");
-    return JSON.parse(raw);
-  } catch (error) {
-    console.warn(`[scanner] Skipping unreadable JSON: ${filePath} (${error.message})`);
-    return null;
+let db = null;
+
+/**
+ * Initialize and get database connection
+ */
+async function getDb() {
+  if (db) {
+    return db;
   }
-}
 
-async function listJsonFiles(dirPath) {
   try {
-    const entries = await readdir(dirPath, { withFileTypes: true });
-    const files = [];
-
-    for (const entry of entries) {
-      const entryPath = path.join(dirPath, entry.name);
-
-      if (entry.isDirectory()) {
-        files.push(...(await listJsonFiles(entryPath)));
-        continue;
-      }
-
-      if (entry.isFile() && entry.name.endsWith(".json")) {
-        files.push(entryPath);
-      }
-    }
-
-    return files;
+    const SQL = await initSqlJs();
+    const buffer = fs.readFileSync(DB_PATH);
+    db = new SQL.Database(buffer);
+    console.log("[scanner] Database loaded successfully");
+    return db;
   } catch (error) {
-    if (error.code === "ENOENT") {
-      return [];
-    }
-
-    console.warn(`[scanner] Could not read directory: ${dirPath} (${error.message})`);
-    return [];
+    console.error("[scanner] Failed to load database:", error.message);
+    throw error;
   }
 }
 
 /**
- * Read message parts from storage/part/msg_{messageId}/
- * Aggregates: type="text" -> text, type="reasoning" -> reasoning, type="tool" -> tool_logs
+ * Read sessions from database
  */
-async function readMessageParts(messageId) {
-  const msgPrefix = messageId.startsWith("msg_") ? "" : "msg_";
-  const partDir = path.join(PART_DIR, `${msgPrefix}${messageId}`);
+async function readSessions() {
+  const database = await getDb();
   
-  try {
-    const entries = await readdir(partDir, { withFileTypes: true });
-    const parts = [];
+  const result = database.exec(`
+    SELECT 
+      id, 
+      project_id, 
+      parent_id, 
+      title, 
+      directory,
+      summary_additions,
+      summary_deletions,
+      summary_files,
+      time_created,
+      time_updated
+    FROM session
+    ORDER BY time_updated DESC
+  `);
 
-    for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith(".json")) {
-        continue;
+  if (!result[0]) {
+    return [];
+  }
+
+  const columns = result[0].columns;
+  return result[0].values.map((row) => {
+    const obj = {};
+    columns.forEach((col, idx) => {
+      obj[col] = row[idx];
+    });
+    return obj;
+  });
+}
+
+/**
+ * Read all messages from database
+ */
+async function readAllMessages() {
+  const database = await getDb();
+  
+  const result = database.exec(`
+    SELECT 
+      id, 
+      session_id,
+      time_created,
+      data
+    FROM message 
+    ORDER BY session_id, time_created ASC
+  `);
+
+  if (!result[0]) {
+    return [];
+  }
+
+  const columns = result[0].columns;
+  return result[0].values.map((row) => {
+    const obj = {};
+    columns.forEach((col, idx) => {
+      obj[col] = row[idx];
+    });
+    // Parse the JSON data field
+    if (obj.data && typeof obj.data === "string") {
+      try {
+        obj.parsedData = JSON.parse(obj.data);
+      } catch (e) {
+        obj.parsedData = {};
       }
+    } else {
+      obj.parsedData = obj.data || {};
+    }
+    return obj;
+  });
+}
 
-      const partPath = path.join(partDir, entry.name);
-      const parsed = await readJsonFile(partPath);
-      
-      if (parsed) {
-        parts.push(parsed);
+/**
+ * Read all parts from database
+ */
+async function readAllParts() {
+  const database = await getDb();
+  
+  const result = database.exec(`
+    SELECT 
+      id,
+      message_id,
+      session_id,
+      time_created,
+      data
+    FROM part 
+    ORDER BY message_id, time_created ASC
+  `);
+
+  if (!result[0]) {
+    return [];
+  }
+
+  const columns = result[0].columns;
+  return result[0].values.map((row) => {
+    const obj = {};
+    columns.forEach((col, idx) => {
+      obj[col] = row[idx];
+    });
+    // Parse the JSON data field
+    if (obj.data && typeof obj.data === "string") {
+      try {
+        obj.parsedData = JSON.parse(obj.data);
+      } catch (e) {
+        obj.parsedData = {};
+      }
+    } else {
+      obj.parsedData = obj.data || {};
+    }
+    return obj;
+  });
+}
+
+/**
+ * Read projects from database
+ */
+async function readProjects() {
+  const database = await getDb();
+  
+  const result = database.exec(`
+    SELECT 
+      id,
+      worktree,
+      vcs,
+      name,
+      time_created,
+      time_updated
+    FROM project
+  `);
+
+  if (!result[0]) {
+    return [];
+  }
+
+  const columns = result[0].columns;
+  return result[0].values.map((row) => {
+    const obj = {};
+    columns.forEach((col, idx) => {
+      obj[col] = row[idx];
+    });
+    return obj;
+  });
+}
+
+/**
+ * Main scan function - reads from SQLite database
+ */
+export async function scan() {
+  console.log("[scanner] Starting database scan...");
+  const startTime = Date.now();
+
+  try {
+    // Read all data from database
+    const [sessions, messages, parts, projects] = await Promise.all([
+      readSessions(),
+      readAllMessages(),
+      readAllParts(),
+      readProjects(),
+    ]);
+
+    console.log(`[scanner] Raw data: ${sessions.length} sessions, ${messages.length} messages, ${parts.length} parts`);
+
+    // Build message text lookup from parts
+    const messageTextMap = new Map();
+    for (const part of parts) {
+      if (part.parsedData.type === "text" && part.parsedData.text) {
+        const existing = messageTextMap.get(part.message_id) || [];
+        existing.push(part.parsedData.text);
+        messageTextMap.set(part.message_id, existing);
       }
     }
 
-    // Sort parts by time or id to ensure conversation order
-    parts.sort((a, b) => {
-      // First try by time
-      if (a.time !== undefined && b.time !== undefined) {
-        return (a.time ?? 0) - (b.time ?? 0);
+    // Process sessions
+    const processedSessions = sessions.map((session) => ({
+      id: session.id,
+      projectID: session.project_id,
+      directory: session.directory || "",
+      parentID: session.parent_id || null,
+      title: session.title || "",
+      time: session.time_created ? { created: session.time_created, updated: session.time_updated } : null,
+      summary: session.summary_additions !== null ? {
+        additions: session.summary_additions,
+        deletions: session.summary_deletions,
+        files: session.summary_files,
+      } : null,
+      children: [],
+    }));
+
+    // Build session children relationships
+    const sessionsByID = new Map(processedSessions.map((s) => [s.id, s]));
+    for (const session of processedSessions) {
+      if (session.parentID) {
+        const parent = sessionsByID.get(session.parentID);
+        if (parent && parent.id !== session.id) {
+          parent.children.push(session.id);
+        }
       }
-      // Fall back to id (basename sort - prt_1, prt_2, etc.)
-      const aId = parseInt(a.id ?? a.name?.replace("prt_", "") ?? "0", 10);
-      const bId = parseInt(b.id ?? b.name?.replace("prt_", "") ?? "0", 10);
-      return aId - bId;
+    }
+
+    // Process messages
+    const processedMessages = messages.map((msg) => {
+      const textParts = messageTextMap.get(msg.id) || [];
+      const text = textParts.join("\n") || null;
+
+      return {
+        id: msg.id,
+        sessionID: msg.session_id,
+        role: msg.parsedData.role || "",
+        time: msg.parsedData.time || null,
+        summary: msg.parsedData.summary || null,
+        text: text,
+        reasoning: null,
+        tool_logs: null,
+      };
     });
 
-    // Aggregate parts by type
-    const aggregated = {
-      text: [],
-      reasoning: [],
-      tool_logs: [],
-    };
+    // Process projects
+    const processedProjects = projects.map((project) => ({
+      id: project.id,
+      worktree: project.worktree || "",
+      vcs: project.vcs || "",
+      time: project.time_created ? { created: project.time_created, updated: project.time_updated } : null,
+    }));
 
-    for (const part of parts) {
-      const partType = part.type;
-      const content = part.content ?? part.text ?? null;
-      
-      if (partType === "text" && content) {
-        aggregated.text.push(content);
-      } else if (partType === "reasoning" && content) {
-        aggregated.reasoning.push(content);
-      } else if (partType === "tool") {
-        aggregated.tool_logs.push({
-          name: part.name ?? null,
-          input: part.input ?? null,
-          output: part.output ?? null,
-          content: content,
+    // Add orphan sessions (sessions with unknown projects) to projects
+    const knownProjectIds = new Set(processedProjects.map((p) => p.id));
+    for (const session of processedSessions) {
+      if (session.projectID && !knownProjectIds.has(session.projectID)) {
+        processedProjects.push({
+          id: session.projectID,
+          worktree: "",
+          vcs: "",
+          time: null,
         });
+        knownProjectIds.add(session.projectID);
       }
     }
 
-    // Join arrays into strings where appropriate
+    // Count messages per session
+    const messageCountBySession = new Map();
+    for (const msg of processedMessages) {
+      const sessionId = msg.sessionID;
+      messageCountBySession.set(sessionId, (messageCountBySession.get(sessionId) ?? 0) + 1);
+    }
+
+    for (const session of processedSessions) {
+      session.messageCount = messageCountBySession.get(session.id) ?? 0;
+    }
+
+    const duration = Date.now() - startTime;
+    console.log(`[scanner] Scan complete in ${duration}ms`);
+    console.log(`[scanner] Processed: ${processedProjects.length} projects, ${processedSessions.length} sessions, ${processedMessages.length} messages`);
+
     return {
-      text: aggregated.text.join("\n") || null,
-      reasoning: aggregated.reasoning.join("\n") || null,
-      tool_logs: aggregated.tool_logs.length > 0 ? aggregated.tool_logs : null,
+      projects: processedProjects,
+      sessions: processedSessions,
+      messages: processedMessages,
     };
   } catch (error) {
-    if (error.code === "ENOENT") {
-      // Part directory doesn't exist - return empty content
-      return { text: null, reasoning: null, tool_logs: null };
-    }
-    console.warn(`[scanner] Could not read parts for message ${messageId}: ${error.message}`);
-    return { text: null, reasoning: null, tool_logs: null };
+    console.error("[scanner] Scan failed:", error);
+    throw error;
   }
-}
-
-function asObject(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-
-  return value;
-}
-
-function inferFirstSubdirectory(rootDir, filePath) {
-  const relativePath = path.relative(rootDir, filePath);
-  if (!relativePath || relativePath.startsWith("..")) {
-    return null;
-  }
-
-  const parts = relativePath.split(path.sep);
-  if (parts.length < 2) {
-    return null;
-  }
-
-  return parts[0];
-}
-
-function normalizeProject(project, filePath) {
-  const safeProject = asObject(project);
-  const fallbackId = path.basename(filePath, ".json");
-  return {
-    id: safeProject.id ?? fallbackId,
-    worktree: safeProject.worktree ?? "",
-    vcs: safeProject.vcs ?? "",
-    time: safeProject.time ?? null,
-  };
-}
-
-function normalizeSession(session, projectID, filePath) {
-  const safeSession = asObject(session);
-  const fallbackId = path.basename(filePath, ".json");
-  return {
-    id: safeSession.id ?? fallbackId,
-    projectID: safeSession.projectID ?? projectID ?? "",
-    directory: safeSession.directory ?? "",
-    parentID: safeSession.parentID ?? null,
-    title: safeSession.title ?? "",
-    time: safeSession.time ?? null,
-    summary: safeSession.summary ?? null,
-    children: [],
-  };
-}
-
-async function normalizeMessage(message, sessionID, filePath) {
-  const safeMessage = asObject(message);
-  const fallbackId = path.basename(filePath, ".json");
-  const messageId = safeMessage.id ?? fallbackId;
-
-  // Read parts from storage/part/msg_{id}/
-  const parts = await readMessageParts(messageId);
-
-  return {
-    id: messageId,
-    sessionID: safeMessage.sessionID ?? sessionID ?? "",
-    role: safeMessage.role ?? "",
-    time: safeMessage.time ?? null,
-    summary: safeMessage.summary ?? null,
-    text: parts.text,
-    reasoning: parts.reasoning,
-    tool_logs: parts.tool_logs,
-  };
-}
-
-export async function scan() {
-  const projects = [];
-  const sessions = [];
-  const messages = [];
-
-  const projectFiles = await listJsonFiles(PROJECT_DIR);
-  for (const projectFile of projectFiles) {
-    const parsed = await readJsonFile(projectFile);
-    if (!parsed) {
-      continue;
-    }
-
-    projects.push(normalizeProject(parsed, projectFile));
-  }
-
-  const sessionFiles = await listJsonFiles(SESSION_DIR);
-  for (const sessionFile of sessionFiles) {
-    const parsed = await readJsonFile(sessionFile);
-    if (!parsed) {
-      continue;
-    }
-
-    const inferredProjectID = inferFirstSubdirectory(SESSION_DIR, sessionFile);
-    sessions.push(normalizeSession(parsed, inferredProjectID, sessionFile));
-  }
-
-  for (const session of sessions) {
-    if (!session.projectID) {
-      continue;
-    }
-
-    const hasKnownProject = projects.some((project) => project.id === session.projectID);
-    if (hasKnownProject) {
-      continue;
-    }
-
-    projects.push({
-      id: session.projectID,
-      worktree: "",
-      vcs: "",
-      time: null,
-    });
-  }
-
-  const sessionsByID = new Map(sessions.map((session) => [session.id, session]));
-  for (const session of sessions) {
-    if (!session.parentID) {
-      continue;
-    }
-
-    const parent = sessionsByID.get(session.parentID);
-    if (!parent || parent.id === session.id) {
-      continue;
-    }
-
-    if (!parent.children.includes(session.id)) {
-      parent.children.push(session.id);
-    }
-  }
-
-  const messageFiles = await listJsonFiles(MESSAGE_DIR);
-  for (const messageFile of messageFiles) {
-    const parsed = await readJsonFile(messageFile);
-    if (!parsed) {
-      continue;
-    }
-
-    const inferredSessionID = inferFirstSubdirectory(MESSAGE_DIR, messageFile);
-    const message = await normalizeMessage(parsed, inferredSessionID, messageFile);
-    messages.push(message);
-  }
-
-  // Count messages per session and add messageCount to each session
-  const messageCountBySession = new Map();
-  for (const msg of messages) {
-    const sessionId = msg.sessionID;
-    messageCountBySession.set(sessionId, (messageCountBySession.get(sessionId) ?? 0) + 1);
-  }
-
-  for (const session of sessions) {
-    session.messageCount = messageCountBySession.get(session.id) ?? 0;
-  }
-
-  console.log(`Scanned ${projects.length} projects, ${sessions.length} sessions, ${messages.length} messages`);
-
-  return { projects, sessions, messages };
 }
