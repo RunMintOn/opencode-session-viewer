@@ -24,7 +24,8 @@
           const sessionRes = await fetch(`http://localhost:3000/api/sessions?projectId=${p.id}`);
           if (!sessionRes.ok) return { ...p, sessionCount: 0 };
           const sessions = await sessionRes.json();
-          return { ...p, sessionCount: sessions.length };
+          const rootSessions = sessions.filter(s => !s.parentID);
+          return { ...p, sessionCount: rootSessions.length };
         } catch (e) {
           console.error(`Failed to fetch sessions for project ${p.id}`, e);
           return { ...p, sessionCount: 0 };
