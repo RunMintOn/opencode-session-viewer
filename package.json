@@ -24,10 +24,10 @@
     "ws": "^8.19.0"
   },
   "devDependencies": {
-    
     "@vitest/ui": "^4.0.18",
     "concurrently": "^9.2.1",
     "nodemon": "^3.1.11",
+    "sql.js": "^1.14.0",
     "vitest": "^4.0.18"
   }
 }
