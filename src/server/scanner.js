@@ -195,11 +195,36 @@ export async function scan() {
 
     // Build message text lookup from parts
     const messageTextMap = new Map();
+    const messageReasoningMap = new Map();
+    const messageToolLogsMap = new Map();
+
     for (const part of parts) {
+      const msgId = part.message_id;
+
       if (part.parsedData.type === "text" && part.parsedData.text) {
-        const existing = messageTextMap.get(part.message_id) || [];
+        const existing = messageTextMap.get(msgId) || [];
         existing.push(part.parsedData.text);
-        messageTextMap.set(part.message_id, existing);
+        messageTextMap.set(msgId, existing);
+      }
+
+      if (part.parsedData.type === "reasoning" && part.parsedData.text) {
+        const existing = messageReasoningMap.get(msgId) || [];
+        existing.push(part.parsedData.text);
+        messageReasoningMap.set(msgId, existing);
+      }
+
+      if (part.parsedData.type === "tool") {
+        const toolName = part.parsedData.tool || "unknown";
+        const toolInput = part.parsedData.state?.input || {};
+        const toolOutput = part.parsedData.state?.output || "";
+        
+        const existing = messageToolLogsMap.get(msgId) || [];
+        existing.push({
+          name: toolName,
+          input: toolInput.command || toolInput.description || JSON.stringify(toolInput),
+          output: typeof toolOutput === "string" ? toolOutput : JSON.stringify(toolOutput),
+        });
+        messageToolLogsMap.set(msgId, existing);
       }
     }
 
@@ -233,7 +258,8 @@ export async function scan() {
     // Process messages
     const processedMessages = messages.map((msg) => {
       const textParts = messageTextMap.get(msg.id) || [];
-      const text = textParts.join("\n") || null;
+      const reasoningParts = messageReasoningMap.get(msg.id) || [];
+      const toolLogsParts = messageToolLogsMap.get(msg.id) || [];
 
       return {
         id: msg.id,
@@ -241,9 +267,9 @@ export async function scan() {
         role: msg.parsedData.role || "",
         time: msg.parsedData.time || null,
         summary: msg.parsedData.summary || null,
-        text: text,
-        reasoning: null,
-        tool_logs: null,
+        text: textParts.join("\n") || null,
+        reasoning: reasoningParts.join("\n") || null,
+        tool_logs: toolLogsParts.length > 0 ? toolLogsParts : null,
       };
     });
 
