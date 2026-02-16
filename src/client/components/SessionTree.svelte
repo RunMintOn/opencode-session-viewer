@@ -13,6 +13,16 @@
   let error = null;
   let sessionTree = [];
   let abortController = null;
+  let expandedNodes = new Set();
+
+  function toggleExpand(nodeId) {
+    if (expandedNodes.has(nodeId)) {
+      expandedNodes.delete(nodeId);
+    } else {
+      expandedNodes.add(nodeId);
+    }
+    expandedNodes = new Set(expandedNodes);
+  }
 
   $: {
     reloadToken;
@@ -133,10 +143,25 @@
     </div>
 
     {#if node.children && node.children.length > 0}
-      <div class="pl-4 ml-2 space-y-2 mt-2 border-l border-gray-100" transition:slide={{ duration: 200, easing: cubicOut }}>
-        {#each node.children as child (child.id)}
-          {@render sessionNode(child, depth + 1)}
-        {/each}
+      {@const isExpanded = expandedNodes.has(node.id)}
+      <div class="pl-4 ml-2 space-y-2 mt-2 border-l border-gray-100">
+        {#if isExpanded}
+          <div transition:slide={{ duration: 200, easing: cubicOut }}>
+            {#each node.children as child (child.id)}
+              {@render sessionNode(child, depth + 1)}
+            {/each}
+          </div>
+        {:else}
+          <button 
+            class="text-xs text-gray-400 hover:text-gray-600 flex items-center gap-1 px-2 py-1"
+            on:click|stopPropagation={() => toggleExpand(node.id)}
+          >
+            <svg class="w-3 h-3 transition-transform {isExpanded ? 'rotate-90' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+            </svg>
+            {node.children.length} sub-sessions
+          </button>
+        {/if}
       </div>
     {/if}
   </div>

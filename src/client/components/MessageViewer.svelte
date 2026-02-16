@@ -150,12 +150,12 @@
               {/if}
               
               {#if msg.reasoning}
-                <details class="mt-3 not-prose">
-                  <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-zinc-400 hover:text-zinc-600 transition-colors">
+                <details class="mt-3 not-prose" open>
+                  <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-zinc-500 hover:text-zinc-700 transition-colors">
                     Reasoning
                   </summary>
-                  <div class="mt-2 p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg border border-zinc-100 dark:border-zinc-700">
-                    <p class="whitespace-pre-wrap text-xs italic text-zinc-500 dark:text-zinc-400 font-mono leading-relaxed">
+                  <div class="mt-2 p-3 bg-amber-50 rounded-lg border border-amber-100">
+                    <p class="whitespace-pre-wrap text-xs text-zinc-700 font-mono leading-relaxed">
                       {msg.reasoning}
                     </p>
                   </div>
@@ -163,16 +163,16 @@
               {/if}
               
               {#if msg.tool_logs}
-                <div class="mt-3 not-prose">
-                  <div class="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-                    Tool Logs
-                  </div>
-                  <div class="space-y-2">
+                <details class="mt-3 not-prose">
+                  <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wider text-zinc-500 hover:text-zinc-700 transition-colors">
+                    Tool Logs ({msg.tool_logs.length})
+                  </summary>
+                  <div class="mt-2 space-y-2">
                     {#each msg.tool_logs as tool}
-                      <pre class="bg-zinc-900 text-zinc-300 p-3 rounded-lg overflow-x-auto text-xs font-mono leading-relaxed border border-zinc-700 shadow-inner"><span class="text-blue-400 font-bold">[{tool.name || 'tool'}]</span> {tool.input || ''}{#if tool.output}<br/><span class="text-green-400 opacity-70">Output:</span> {tool.output}{/if}</pre>
+                      <pre class="bg-zinc-800 text-zinc-200 p-3 rounded-lg overflow-x-auto text-xs font-mono leading-relaxed border border-zinc-700 shadow-inner"><span class="text-blue-400 font-bold">[{tool.name || 'tool'}]</span> {tool.input || ''}{#if tool.output}<br/><span class="text-green-400 opacity-70">Output:</span> {tool.output}{/if}</pre>
                     {/each}
                   </div>
-                </div>
+                </details>
               {/if}
               
               {#if msg.summary && msg.summary.diffs && msg.summary.diffs.length > 0}

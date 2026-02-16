@@ -261,13 +261,28 @@ export async function scan() {
       const reasoningParts = messageReasoningMap.get(msg.id) || [];
       const toolLogsParts = messageToolLogsMap.get(msg.id) || [];
 
+      const isUserMsg = msg.parsedData.role === "user";
+      let displayText = textParts;
+
+      if (isUserMsg && textParts.length > 1) {
+        const cutoffIndex = textParts.findIndex(
+          (part) =>
+            part.includes("Called the ") ||
+            part.includes("<path>") ||
+            part.includes("<type>file</type>")
+        );
+        if (cutoffIndex > 0) {
+          displayText = textParts.slice(0, cutoffIndex);
+        }
+      }
+
       return {
         id: msg.id,
         sessionID: msg.session_id,
         role: msg.parsedData.role || "",
         time: msg.parsedData.time || null,
         summary: msg.parsedData.summary || null,
-        text: textParts.join("\n") || null,
+        text: displayText.join("\n") || null,
         reasoning: reasoningParts.join("\n") || null,
         tool_logs: toolLogsParts.length > 0 ? toolLogsParts : null,
       };
